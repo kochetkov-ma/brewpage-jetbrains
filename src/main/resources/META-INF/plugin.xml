@@ -1,0 +1,33 @@
+<idea-plugin>
+    <id>app.brewpage.jetbrains</id>
+    <name>Publish to BrewPage</name>
+    <vendor email="info@brewpage.app" url="https://brewpage.app">BrewPage</vendor>
+    <description><![CDATA[
+        <p>Publish the open file or the selected text to <a href="https://brewpage.app">BrewPage</a> and get a link to share.</p>
+        <ul>
+            <li>HTML and Markdown become web pages; any other text is shown as plain text.</li>
+            <li>Publish the same file again and its page is updated: the link stays.</li>
+            <li>A selection becomes a page of its own.</li>
+            <li>No account needed. Sign in with a BrewPage account if you want new pages kept in it.</li>
+        </ul>
+        <p>Run <b>Publish to BrewPage</b> from the editor menu, the Project view or Find Action.</p>
+        <p>Pages are unlisted: anyone with the link can open them. Pages expire. The text and the file name are sent to
+        brewpage.app only when you run the action. Tokens stay in the IDE's password store.</p>
+        <p><a href="https://github.com/kochetkov-ma/brewpage-jetbrains">Source code</a> (MIT) -
+        <a href="https://brewpage.app/privacy">Privacy</a> - <a href="https://brewpage.app/terms">Terms</a></p>
+    ]]></description>
+    <change-notes><![CDATA[<p>First version.</p>]]></change-notes>
+    <depends>com.intellij.modules.platform</depends>
+    <extensions defaultExtensionNs="com.intellij">
+        <notificationGroup id="BrewPage" displayType="BALLOON"/>
+        <applicationConfigurable parentId="tools" id="app.brewpage.jetbrains.settings" displayName="BrewPage"
+                                 instance="app.brewpage.jetbrains.SettingsPage"/>
+    </extensions>
+    <actions>
+        <action id="app.brewpage.jetbrains.Publish" class="app.brewpage.jetbrains.PublishAction" text="Publish to BrewPage"
+                description="Publish the selection or the file as a web page and get its link">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+        </action>
+    </actions>
+</idea-plugin>
