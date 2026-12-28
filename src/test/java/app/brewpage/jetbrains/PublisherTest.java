@@ -99,6 +99,8 @@ class PublisherTest {
     @CsvSource(delimiter = '|', value = {
             "Failed to publish (429) {\\\"message\\\":\\\"Too many pages.\\\"}\\nRetry-After: 30 | Too many pages. Try again in 30 s. | NONE",
             "Failed to update (403) {\\\"code\\\":\\\"OWNER_AUTHORIZATION_FAILED\\\",\\\"message\\\":\\\"Not yours.\\\"} | Not yours. | NEW_PAGE",
+            "Failed to update_publication (409) {\\\"message\\\":\\\"Content already exists\\\"} | Another page in your account already has this text. | NONE",
+            "Failed to update_publication (409) {\\\"code\\\":\\\"OLD\\\",\\\"message\\\":\\\"Read-only.\\\"} | Read-only. | NONE",
             "Plain refusal. | Plain refusal. | NONE"})
     void toolErrorIsShownInItsOwnWords(String text, String message, Fix fix) {
         // GIVEN
@@ -110,6 +112,26 @@ class PublisherTest {
 
         // THEN
         assertEquals(List.of(message, fix), List.of(failure.getMessage(), failure.fix), "message and offer");
+    }
+
+    @ParameterizedTest(name = "signed in: {0}")
+    @CsvSource({"false, POST /api/html, PUT /api/html/my/page1", "true, POST /mcp, POST /mcp"})
+    void onlyALostAnswerToANewPageSaysMaybePublished(boolean signedIn, String createRoute, String updateRoute) throws Exception {
+        // GIVEN
+        signIn(signedIn);
+        Reply lost = new Reply(0, "");
+
+        // WHEN
+        server.scripted.put(createRoute, lost);
+        PublishException create = assertThrows(PublishException.class, () -> publish(FILE, "one"), "create must fail");
+        publish(FILE, "one");
+        server.scripted.put(updateRoute, lost);
+        PublishException update = assertThrows(PublishException.class, () -> publish(FILE, "two"), "update must fail");
+
+        // THEN
+        assertEquals(List.of(Fix.CHECK_FIRST, "BrewPage did not answer. The page may have been published; trying again can make a second one.",
+                        Fix.NONE, "BrewPage did not answer. Check your connection and try again."),
+                List.of(create.fix, create.getMessage(), update.fix, update.getMessage()), "offers and messages");
     }
 
     @Test
@@ -237,6 +259,18 @@ class PublisherTest {
     @CsvSource({"a.md, a-brewpage.md", "notes.md, notes.md", "a:b?.txt, a-b-.txt", "Dockerfile, Dockerfile", ".env, .env"})
     void filenameFitsTheServerRule(String name, String expected) {
         assertEquals(expected, PublishAction.filename(name), "file name");
+    }
+
+    @Test
+    void longFilenameIsCutTo200AndKeepsARealExtension() {
+        // GIVEN
+        String tail = "n".repeat(300);
+
+        // WHEN
+        List<String> names = List.of(PublishAction.filename(tail + ".md"), PublishAction.filename("v1." + tail));
+
+        // THEN
+        assertEquals(List.of("n".repeat(197) + ".md", "v1." + "n".repeat(197)), names, "file names");
     }
 
     private void signIn(boolean signedIn) {

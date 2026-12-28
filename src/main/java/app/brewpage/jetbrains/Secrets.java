@@ -31,7 +31,8 @@ interface Secrets {
         }
 
         private static CredentialAttributes attributes(String key) {
-            return new CredentialAttributes(CredentialAttributesKt.generateServiceName("BrewPage", key), key);
+            // Last flag off: else the IDE remembers a refusal, and every retry prolongs it.
+            return new CredentialAttributes(CredentialAttributesKt.generateServiceName("BrewPage", key), key, false, false);
         }
     }
 }

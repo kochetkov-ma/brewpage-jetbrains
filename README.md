@@ -28,7 +28,7 @@ While you are signed in, a new page with the same text as a page you already hav
 
 The notification offers **Copy link** and **Open**. For a page made without an account it also offers **Copy private manage link**: with it you can edit, extend or delete the page. Whoever has that link can do the same.
 
-A renamed or moved file counts as a new file.
+A renamed or moved file counts as a new file. A new file with the same path as an earlier one updates the page of the earlier one.
 
 ## Sign in (optional)
 

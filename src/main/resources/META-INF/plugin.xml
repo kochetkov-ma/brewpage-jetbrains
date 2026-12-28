@@ -12,8 +12,8 @@
         </ul>
         <p>Run <b>Publish to BrewPage</b> from the editor menu, the Project view or Find Action.</p>
         <p>Pages are unlisted: anyone with the link can open them. Pages expire. The text, the file name and
-        the plugin version are sent to brewpage.app only when you run the action. Signing in and out talks to
-        account.brewpage.app. The sign-in and the page keys are kept only in the IDE's password store.</p>
+        the plugin version are sent to brewpage.app only when you run the action. Signing in, renewing the sign-in
+        when you publish, and signing out talk to account.brewpage.app. The sign-in and the page keys are kept only in the IDE's password store.</p>
         <p><a href="https://github.com/kochetkov-ma/brewpage-jetbrains">Source code</a> (MIT) -
         <a href="https://brewpage.app/privacy">Privacy</a> - <a href="https://brewpage.app/terms">Terms</a></p>
     ]]></description>

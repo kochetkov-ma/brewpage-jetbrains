@@ -1,8 +1,8 @@
 package app.brewpage.jetbrains;
 
-import app.brewpage.jetbrains.Account.State;
 import app.brewpage.jetbrains.FakeBrewPage.Browser;
 import app.brewpage.jetbrains.FakeBrewPage.Reply;
+import app.brewpage.jetbrains.PublishException.Fix;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,6 +15,11 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -62,7 +67,7 @@ class AccountTest {
         // THEN
         assertEquals(message, failure.getMessage(), "message");
         assertEquals(List.of("POST /oauth2/register 201"), server.calls, "the code must not be exchanged");
-        assertEquals(State.SIGNED_OUT, server.account.state(), "state");
+        assertEquals(Map.of(), server.secrets, "nothing stored");
         assertListenerClosed();
     }
 
@@ -74,8 +79,29 @@ class AccountTest {
                 "sign-in must stop");
 
         // THEN
-        assertEquals(State.SIGNED_OUT, server.account.state(), "state");
+        assertEquals(Map.of(), server.secrets, "nothing stored");
         assertListenerClosed();
+    }
+
+    @Test
+    void newSignInQuietlyCancelsTheWaitingOne() throws Exception {
+        // GIVEN
+        CountDownLatch opened = new CountDownLatch(1);
+        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<?> waiting = threads.submit(() -> {
+                server.account.signIn(url -> opened.countDown(), () -> false, LONG);
+                return null;
+            });
+            opened.await();
+
+            // WHEN
+            server.account.signIn(server.browser(FakeBrewPage.APPROVES), () -> false, LONG);
+
+            // THEN
+            ExecutionException ended = assertThrows(ExecutionException.class, waiting::get, "the waiting sign-in must stop");
+            assertEquals(CancellationException.class, ended.getCause().getClass(), "stopped as cancelled, not as failed");
+            assertEquals("access-1", server.account.session(null).access(), "the new sign-in is kept");
+        }
     }
 
     @Test
@@ -92,17 +118,18 @@ class AccountTest {
     }
 
     @ParameterizedTest(name = "{0} {1}")
-    @CsvSource({"400, invalid_grant, ENDED", "401, invalid_client, ENDED", "503, busy, SIGNED_IN", "400, invalid_request, SIGNED_IN"})
-    void onlyARefusedRefreshEndsTheSession(int status, String error, State expected) throws Exception {
+    @CsvSource({"400, invalid_grant, SIGN_IN, false", "401, invalid_client, SIGN_IN, false", "503, busy, NONE, true", "400, invalid_request, NONE, true"})
+    void onlyARefusedRefreshEndsTheSession(int status, String error, Fix fix, boolean kept) throws Exception {
         // GIVEN
         server.signedIn(0);
         server.scripted.put("POST /oauth2/token", new Reply(status, "{\"error\":\"" + error + "\"}"));
+        Map<String, String> before = Map.copyOf(server.secrets);
 
         // WHEN
-        assertThrows(PublishException.class, () -> server.account.session(null), "no token must come back");
+        PublishException failure = assertThrows(PublishException.class, () -> server.account.session(null), "no token must come back");
 
         // THEN
-        assertEquals(expected, server.account.state(), "state");
+        assertEquals(List.of(fix, kept), List.of(failure.fix, before.equals(server.secrets)), "offer, session kept");
     }
 
     @ParameterizedTest(name = "server up: {0}")

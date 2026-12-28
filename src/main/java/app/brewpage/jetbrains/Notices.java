@@ -40,7 +40,7 @@ final class Notices {
         String note = switch (published.outcome()) {
             case CREATED, UPDATED -> "";
             case REPLACED -> "The earlier page has expired or was deleted, so the link is new.<br>";
-            case ALREADY_PUBLISHED -> "You published the same text before. This is that page.<br>";
+            case ALREADY_PUBLISHED -> "You published the same text before. This is that page. If you change the text and publish again, it gets a new page.<br>";
         };
         Notification notice = create(title, note + StringUtil.escapeXmlEntities(page.link()) + expiry(receipt.expiresAt()), NotificationType.INFORMATION)
                 .addAction(NotificationAction.createSimple("Copy link", () -> copy(page.link())))
@@ -52,9 +52,10 @@ final class Notices {
     }
 
     static void failed(@Nullable Project project, PublishException failure, Runnable newPage) {
-        Notification notice = create("Not published to BrewPage", StringUtil.escapeXmlEntities(failure.getMessage()), NotificationType.ERROR);
+        String title = failure.fix == PublishException.Fix.CHECK_FIRST ? "No answer from BrewPage" : "Not published to BrewPage";
+        Notification notice = create(title, StringUtil.escapeXmlEntities(failure.getMessage()), NotificationType.ERROR);
         switch (failure.fix) {
-            case NONE -> { }
+            case NONE, CHECK_FIRST -> { }
             case SIGN_IN -> notice.addAction(signInButton(project, "Sign in again"));
             case SIGN_IN_OR_NEW_PAGE -> notice.addAction(signInButton(project, "Sign in")).addAction(newPage(newPage));
             case NEW_PAGE -> notice.addAction(newPage(newPage));
@@ -80,7 +81,7 @@ final class Notices {
                 } catch (PublishException e) {
                     create("Not signed in to BrewPage", StringUtil.escapeXmlEntities(e.getMessage()), NotificationType.ERROR).notify(project);
                 } catch (CancellationException e) {
-                    // The user pressed Cancel: nothing to say.
+                    // The user pressed Cancel or started another sign-in: nothing to say.
                 }
             }
         }.queue();

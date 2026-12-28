@@ -6,10 +6,13 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import org.jetbrains.annotations.Nullable;
 
+import javax.net.ssl.SSLHandshakeException;
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -60,7 +63,9 @@ final class Http {
             if (String.valueOf(e.getMessage()).contains("WWW-Authenticate header missing")) {
                 return new Answer(401, new JsonObject(), HttpHeaders.of(Map.of(), (name, value) -> true));
             }
-            throw new PublishException("BrewPage did not answer. Check your connection and try again.");
+            String message = "BrewPage did not answer. Check your connection and try again.";
+            boolean unsent = e instanceof ConnectException || e instanceof HttpConnectTimeoutException || e instanceof SSLHandshakeException;
+            throw unsent ? new PublishException(message) : new PublishException.LostAnswer(message);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new PublishException("Stopped before BrewPage answered.");

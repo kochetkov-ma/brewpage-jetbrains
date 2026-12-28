@@ -3,10 +3,8 @@ package app.brewpage.jetbrains;
 import com.intellij.ide.plugins.cl.PluginAwareClassLoader;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.components.Service;
-import com.intellij.openapi.progress.util.ProgressIndicatorUtils;
 import com.intellij.util.net.JdkProxyProvider;
 import com.intellij.util.net.ssl.CertificateManager;
-import org.jetbrains.annotations.Nullable;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -34,16 +32,5 @@ final class BrewPage {
 
     static BrewPage get() {
         return ApplicationManager.getApplication().getService(BrewPage.class);
-    }
-
-    /** For menu updates: they hold a read lock, where the password store must not be read. Null = it cannot be read. */
-    static @Nullable Account.State state() {
-        return ProgressIndicatorUtils.awaitWithCheckCanceled(ApplicationManager.getApplication().executeOnPooledThread(() -> {
-            try {
-                return get().account.state();
-            } catch (PublishException e) {
-                return null;
-            }
-        }));
     }
 }

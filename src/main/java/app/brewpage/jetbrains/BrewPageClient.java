@@ -44,7 +44,12 @@ final class BrewPageClient {
     Receipt create(Doc doc) throws PublishException {
         JsonObject body = body(doc);
         body.addProperty("filename", doc.filename());
-        Http.Answer answer = http.send("POST", origin + "/api/html?verbatim=true", Http.JSON, body.toString(), Map.of());
+        Http.Answer answer;
+        try {
+            answer = http.send("POST", origin + "/api/html?verbatim=true", Http.JSON, body.toString(), Map.of());
+        } catch (PublishException.LostAnswer e) {
+            throw maybePublished();
+        }
         if (!answer.ok()) throw new PublishException(answer.error());
         return receipt(answer.body(), Http.text(answer.body(), "ownerToken"), Http.text(answer.body(), "manageUrl"), false);
     }
@@ -65,7 +70,14 @@ final class BrewPageClient {
             return callTool("publish", arguments, accessToken);
         } catch (Gone e) {
             throw new PublishException("BrewPage did not create the page.");
+        } catch (PublishException.LostAnswer e) {
+            throw maybePublished();
         }
+    }
+
+    private static PublishException maybePublished() {
+        return new PublishException("BrewPage did not answer. The page may have been published; trying again can make a second one.",
+                PublishException.Fix.CHECK_FIRST);
     }
 
     Receipt updateSignedIn(Page page, Doc doc, String accessToken) throws PublishException, Unauthorized, Gone {
@@ -106,6 +118,8 @@ final class BrewPageClient {
         if (failure.group(1).equals("410")) throw new Gone();
         JsonObject details = failure.group(2) == null ? new JsonObject() : Http.object(failure.group(2));
         String message = Http.text(details, "message");
+        // A 409 with a code means something else.
+        if (failure.group(1).equals("409") && Http.text(details, "code") == null) message = "Another page in your account already has this text.";
         Matcher wait = TOOL_WAIT.matcher(said);
         return new PublishException((message == null ? "BrewPage answered HTTP " + failure.group(1) + "." : message)
                 + Http.retry(wait.find() ? wait.group(1) : null), fix(details));

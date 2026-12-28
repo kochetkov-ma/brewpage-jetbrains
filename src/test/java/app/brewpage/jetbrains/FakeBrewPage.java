@@ -42,7 +42,7 @@ final class FakeBrewPage implements AutoCloseable {
     final Map<String, String> secrets = new ConcurrentHashMap<>();
     /** What each page request said about keeping the text unchanged. */
     final List<String> verbatim = new CopyOnWriteArrayList<>();
-    /** One-off answers by "METHOD path". */
+    /** One-off answers by "METHOD path"; status 0 = the answer is lost. */
     final Map<String, Reply> scripted = new ConcurrentHashMap<>();
     volatile String validAccess = "none";
     volatile String redirect;
@@ -124,6 +124,10 @@ final class FakeBrewPage implements AutoCloseable {
             };
         }
         calls.add(route + " " + reply.status());
+        if (reply.status() == 0) {
+            exchange.close();
+            return;
+        }
         reply.headers().forEach(exchange.getResponseHeaders()::set);
         byte[] bytes = reply.body().getBytes(StandardCharsets.UTF_8);
         exchange.sendResponseHeaders(reply.status(), bytes.length == 0 ? -1 : bytes.length);

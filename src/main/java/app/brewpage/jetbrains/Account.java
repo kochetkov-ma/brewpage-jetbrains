@@ -22,13 +22,12 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /** Optional BrewPage sign-in: OAuth code flow with PKCE in the system browser, tokens only in {@link Secrets}. */
 final class Account {
-    enum State { SIGNED_OUT, SIGNED_IN, ENDED }
-
     /** {@code access} is null once the server refused the refresh token: ended, but not signed out by the user. */
     record Session(String clientId, @Nullable String access, @Nullable String refresh, long expiresAt) {
         @Override
@@ -46,19 +45,13 @@ final class Account {
     private final Secrets secrets;
     private final String origin;
     private final String issuer;
-    private volatile @Nullable State seen;
+    private final AtomicReference<CompletableFuture<?>> waiting = new AtomicReference<>();
 
     Account(Http http, Secrets secrets, String origin, String issuer) {
         this.http = http;
         this.secrets = secrets;
         this.origin = origin;
         this.issuer = issuer;
-    }
-
-    /** As last seen by this IDE, so that opening a menu does not read the password store each time. */
-    State state() throws PublishException {
-        if (seen == null) load();
-        return seen;
     }
 
     /** The live session, or null when signed out; refreshes a token that is expiring or was just {@code rejected}. */
@@ -82,13 +75,15 @@ final class Account {
         return ended();
     }
 
-    /** Blocks until the browser answers, {@code cancelled} turns true or the time is over. */
+    /** Blocks until the browser answers, {@code cancelled} turns true, another sign-in starts or the time is over. */
     void signIn(Consumer<String> browser, BooleanSupplier cancelled, Duration timeout) throws PublishException {
         String clientId = register();
         String verifier = random();
         String state = random();
         CompletableFuture<Map<String, String>> answered = new CompletableFuture<>();
         HttpServer listener = listen(answered);
+        CompletableFuture<?> earlier = waiting.getAndSet(answered);
+        if (earlier != null) earlier.cancel(false);
         String redirect = "http://127.0.0.1:" + listener.getAddress().getPort() + "/callback";
         Map<String, String> answer;
         try {
@@ -138,18 +133,11 @@ final class Account {
 
     private @Nullable Session load() throws PublishException {
         String stored = secrets.get(SESSION);
-        Session session = stored == null ? null : GSON.fromJson(stored, Session.class);
-        seen = state(session);
-        return session;
+        return stored == null ? null : GSON.fromJson(stored, Session.class);
     }
 
     private void store(@Nullable Session session) {
         secrets.set(SESSION, session == null ? null : GSON.toJson(session));
-        seen = state(session);
-    }
-
-    private static State state(@Nullable Session session) {
-        return session == null ? State.SIGNED_OUT : session.access() == null ? State.ENDED : State.SIGNED_IN;
     }
 
     private Session save(String clientId, Http.Answer answer) throws PublishException {

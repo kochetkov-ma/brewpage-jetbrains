@@ -78,7 +78,7 @@ public final class PublishAction extends AnAction implements DumbAware {
 
     private static @Nullable String selection(AnActionEvent event) {
         Editor editor = event.getData(CommonDataKeys.EDITOR);
-        String text = editor == null ? null : editor.getSelectionModel().getSelectedText();
+        String text = editor == null ? null : editor.getSelectionModel().getSelectedText(true);
         return text == null || text.isBlank() ? null : text;
     }
 
@@ -102,13 +102,15 @@ public final class PublishAction extends AnAction implements DumbAware {
         return filename(file == null ? "selection.txt" : file.getName());
     }
 
-    /** The server refuses separators, control characters and base names under 4 characters. */
+    /** The server refuses separators, control characters, base names under 4 characters and names over 200. */
     static String filename(String name) {
         String clean = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", "-");
         int dot = clean.lastIndexOf('.');
-        String base = dot > 0 ? clean.substring(0, dot) : clean;
-        String extension = dot > 0 ? clean.substring(dot) : "";
+        // A dot far from the end belongs to the name.
+        if (dot <= 0 || clean.length() - dot > 20) dot = clean.length();
+        String base = clean.substring(0, dot);
+        String extension = clean.substring(dot);
         if (base.length() < 4) base += "-brewpage";
-        return base.substring(0, Math.min(base.length(), 120)) + extension;
+        return base.substring(0, Math.min(base.length(), 200 - extension.length())) + extension;
     }
 }
