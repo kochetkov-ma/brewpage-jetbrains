@@ -1,9 +1,8 @@
 package app.brewpage.jetbrains;
 
-import com.intellij.ide.plugins.PluginManagerCore;
+import com.intellij.ide.plugins.cl.PluginAwareClassLoader;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.components.Service;
-import com.intellij.openapi.extensions.PluginId;
 import com.intellij.openapi.progress.util.ProgressIndicatorUtils;
 import com.intellij.util.net.JdkProxyProvider;
 import com.intellij.util.net.ssl.CertificateManager;
@@ -27,7 +26,8 @@ final class BrewPage {
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
                 .proxy(proxy.getProxySelector()).authenticator(proxy.getAuthenticator())
                 .sslContext(CertificateManager.getInstance().getSslContext()).build();
-        Http http = new Http(client, PluginManagerCore.getPlugin(PluginId.getId("app.brewpage.jetbrains")).getVersion());
+        String version = ((PluginAwareClassLoader) BrewPage.class.getClassLoader()).getPluginDescriptor().getVersion();
+        Http http = new Http(client, version);
         account = new Account(http, secrets, origin, issuer);
         publisher = new Publisher(new BrewPageClient(http, origin), account, secrets);
     }
