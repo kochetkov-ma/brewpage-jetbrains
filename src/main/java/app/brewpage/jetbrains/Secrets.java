@@ -8,8 +8,6 @@ import org.jetbrains.annotations.Nullable;
 
 /** Everything private lives here and nowhere else. Never call on the UI thread. */
 interface Secrets {
-    String OWNER_TOKEN = "owner token";
-
     @Nullable String get(String key) throws PublishException;
 
     void set(String key, @Nullable String value);

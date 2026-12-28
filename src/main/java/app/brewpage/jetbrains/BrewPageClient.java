@@ -14,8 +14,7 @@ final class BrewPageClient {
     record Doc(String content, String filename, String format) { }
 
     /** Where a page lives and what may update it; {@code ownerToken} is null for a page made while signed in. */
-    record Page(String namespace, String id, String link, @Nullable String ownerToken, @Nullable String manageUrl,
-                @Nullable String session) {
+    record Page(String namespace, String id, String link, @Nullable String ownerToken, @Nullable String manageUrl) {
         @Override
         public String toString() {
             return "Page[" + link + "]";
@@ -42,14 +41,12 @@ final class BrewPageClient {
         this.origin = origin;
     }
 
-    Receipt create(Doc doc, @Nullable String ownerToken) throws PublishException {
+    Receipt create(Doc doc) throws PublishException {
         JsonObject body = body(doc);
         body.addProperty("filename", doc.filename());
-        Http.Answer answer = http.send("POST", origin + "/api/html?verbatim=true", Http.JSON, body.toString(),
-                ownerToken == null ? Map.of() : Map.of("X-Owner-Token", ownerToken));
+        Http.Answer answer = http.send("POST", origin + "/api/html?verbatim=true", Http.JSON, body.toString(), Map.of());
         if (!answer.ok()) throw new PublishException(answer.error());
-        boolean existing = answer.headers().firstValue("X-Existing-Resource").isPresent();
-        return receipt(answer.body(), Http.text(answer.body(), "ownerToken"), Http.text(answer.body(), "manageUrl"), existing);
+        return receipt(answer.body(), Http.text(answer.body(), "ownerToken"), Http.text(answer.body(), "manageUrl"), false);
     }
 
     Receipt update(Page page, Doc doc) throws PublishException, Gone {
@@ -80,6 +77,7 @@ final class BrewPageClient {
     }
 
     private Receipt callTool(String tool, JsonObject arguments, String accessToken) throws PublishException, Unauthorized, Gone {
+        arguments.addProperty("verbatim", true);
         JsonObject params = new JsonObject();
         params.addProperty("name", tool);
         params.add("arguments", arguments);
@@ -132,6 +130,6 @@ final class BrewPageClient {
         String id = Http.text(body, "id");
         String link = Http.text(body, "link");
         if (namespace == null || id == null || link == null) throw new PublishException("BrewPage answered without a link.");
-        return new Receipt(new Page(namespace, id, link, ownerToken, manageUrl, null), Http.text(body, "expiresAt"), existing);
+        return new Receipt(new Page(namespace, id, link, ownerToken, manageUrl), Http.text(body, "expiresAt"), existing);
     }
 }

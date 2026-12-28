@@ -1,5 +1,7 @@
 package app.brewpage.jetbrains;
 
+import app.brewpage.jetbrains.BrewPageClient.Page;
+import app.brewpage.jetbrains.BrewPageClient.Receipt;
 import app.brewpage.jetbrains.Publisher.Published;
 import com.intellij.ide.BrowserUtil;
 import com.intellij.notification.Notification;
@@ -24,23 +26,23 @@ import java.util.concurrent.CancellationException;
 
 /** Notifications and the sign-in started from them. The manage link is offered as a button, never shown as text. */
 final class Notices {
-    static final Duration SIGN_IN_TIMEOUT = Duration.ofMinutes(5);
-
     private Notices() { }
 
-    static void published(Project project, Published page) {
-        String title = switch (page.outcome()) {
+    static void published(Project project, Published published) {
+        Receipt receipt = published.receipt();
+        Page page = receipt.page();
+        String title = switch (published.outcome()) {
             case CREATED -> "Published to BrewPage";
             case UPDATED -> "BrewPage page updated";
             case REPLACED -> "Published to a new BrewPage page";
             case ALREADY_PUBLISHED -> "Already on BrewPage";
         };
-        String note = switch (page.outcome()) {
+        String note = switch (published.outcome()) {
             case CREATED, UPDATED -> "";
             case REPLACED -> "The earlier page has expired or was deleted, so the link is new.<br>";
             case ALREADY_PUBLISHED -> "You published the same text before. This is that page.<br>";
         };
-        Notification notice = create(title, note + StringUtil.escapeXmlEntities(page.link()) + expiry(page.expiresAt()), NotificationType.INFORMATION)
+        Notification notice = create(title, note + StringUtil.escapeXmlEntities(page.link()) + expiry(receipt.expiresAt()), NotificationType.INFORMATION)
                 .addAction(NotificationAction.createSimple("Copy link", () -> copy(page.link())))
                 .addAction(NotificationAction.createSimple("Open", () -> BrowserUtil.browse(page.link())));
         if (page.manageUrl() != null) {
@@ -53,8 +55,8 @@ final class Notices {
         Notification notice = create("Not published to BrewPage", StringUtil.escapeXmlEntities(failure.getMessage()), NotificationType.ERROR);
         switch (failure.fix) {
             case NONE -> { }
-            case SIGN_IN -> notice.addAction(signIn(project, "Sign in again"));
-            case SIGN_IN_OR_NEW_PAGE -> notice.addAction(signIn(project, "Sign in")).addAction(newPage(newPage));
+            case SIGN_IN -> notice.addAction(signInButton(project, "Sign in again"));
+            case SIGN_IN_OR_NEW_PAGE -> notice.addAction(signInButton(project, "Sign in")).addAction(newPage(newPage));
             case NEW_PAGE -> notice.addAction(newPage(newPage));
         }
         notice.notify(project);
@@ -64,23 +66,27 @@ final class Notices {
         return NotificationAction.createSimpleExpiring("Publish as a new page", newPage);
     }
 
-    private static NotificationAction signIn(@Nullable Project project, String text) {
-        return NotificationAction.createSimpleExpiring(text, () -> new Task.Backgroundable(project, "Waiting for BrewPage sign-in in the browser", true) {
+    private static NotificationAction signInButton(@Nullable Project project, String text) {
+        return NotificationAction.createSimpleExpiring(text, () -> signIn(project));
+    }
+
+    static void signIn(@Nullable Project project) {
+        new Task.Backgroundable(project, "Waiting for BrewPage sign-in in the browser", true) {
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
                 try {
-                    BrewPage.get().account.signIn(BrowserUtil::browse, indicator::isCanceled, SIGN_IN_TIMEOUT);
-                    create("Signed in to BrewPage", "Publish again to continue.", NotificationType.INFORMATION).notify(project);
+                    BrewPage.get().account.signIn(BrowserUtil::browse, indicator::isCanceled, Duration.ofMinutes(5));
+                    create("Signed in to BrewPage", "You can publish now. New pages are kept in your account.", NotificationType.INFORMATION).notify(project);
                 } catch (PublishException e) {
                     create("Not signed in to BrewPage", StringUtil.escapeXmlEntities(e.getMessage()), NotificationType.ERROR).notify(project);
                 } catch (CancellationException e) {
                     // The user pressed Cancel: nothing to say.
                 }
             }
-        }.queue());
+        }.queue();
     }
 
-    private static Notification create(String title, String content, NotificationType type) {
+    static Notification create(String title, String content, NotificationType type) {
         return NotificationGroupManager.getInstance().getNotificationGroup("BrewPage").createNotification(title, content, type);
     }
 

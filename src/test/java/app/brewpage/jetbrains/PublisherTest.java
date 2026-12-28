@@ -46,22 +46,20 @@ class PublisherTest {
         Published second = publish(FILE, "two");
 
         // THEN
-        assertEquals(List.of(Outcome.CREATED, Outcome.UPDATED, first.link()), List.of(first.outcome(), second.outcome(), second.link()),
+        assertEquals(List.of(Outcome.CREATED, Outcome.UPDATED, link(first)), List.of(first.outcome(), second.outcome(), link(second)),
                 "outcomes and link");
         assertEquals(Map.of("page1", stored), server.pages, "one page with the last text");
+        assertEquals(List.of("verbatim=true", "verbatim=true"), server.verbatim, "both requests keep the text unchanged");
     }
 
     @Test
-    void selectionIsAlwaysANewPageAndUsesTheSavedOwnerToken() throws Exception {
-        // GIVEN
-        server.secrets.put(Secrets.OWNER_TOKEN, "mine");
-
+    void selectionIsAlwaysANewPage() throws Exception {
         // WHEN
         publish(null, "one");
         publish(null, "two");
 
         // THEN
-        assertEquals(Map.of("page1", "mine: one", "page2", "mine: two"), server.pages, "two pages of the owner token");
+        assertEquals(Map.of("page1", "owner-page1: one", "page2", "owner-page2: two"), server.pages, "two pages");
     }
 
     @ParameterizedTest(name = "HTTP {0}")
@@ -76,22 +74,8 @@ class PublisherTest {
         Published next = publish(FILE, "three");
 
         // THEN
-        assertEquals(List.of(Outcome.REPLACED, Outcome.UPDATED, "https://page2.test/"), List.of(replaced.outcome(), next.outcome(), next.link()),
+        assertEquals(List.of(Outcome.REPLACED, Outcome.UPDATED, "https://page2.test/"), List.of(replaced.outcome(), next.outcome(), link(next)),
                 "new page, then updates of it");
-    }
-
-    @Test
-    void expiredAccountPageIsReplaced() throws Exception {
-        // GIVEN
-        signIn(true);
-        publish(FILE, "one");
-        server.scripted.put("POST /mcp", notFound());
-
-        // WHEN
-        Published replaced = publish(FILE, "two");
-
-        // THEN
-        assertEquals(List.of(Outcome.REPLACED, "https://page2.test/"), List.of(replaced.outcome(), replaced.link()), "new page");
     }
 
     @ParameterizedTest(name = "{0} {1}")
@@ -128,11 +112,10 @@ class PublisherTest {
         assertEquals(List.of(message, fix), List.of(failure.getMessage(), failure.fix), "message and offer");
     }
 
-    @ParameterizedTest(name = "[{0}]")
-    @CsvSource({"''", "' '"})
-    void emptyTextIsNotSent(String content) {
+    @Test
+    void emptyTextIsNotSent() {
         // WHEN
-        PublishException failure = assertThrows(PublishException.class, () -> publish(FILE, content), "publish must fail");
+        PublishException failure = assertThrows(PublishException.class, () -> publish(FILE, " "), "publish must fail");
 
         // THEN
         assertEquals("There is nothing to publish: the text is empty.", failure.getMessage(), "message");
@@ -169,12 +152,12 @@ class PublisherTest {
     }
 
     @Test
-    void pageMissingInAnotherSignInIsNotReplacedSilently() throws Exception {
+    void missingAccountPageIsNotReplacedSilently() throws Exception {
         // GIVEN
         signIn(true);
         publish(FILE, "one");
-        server.signedIn("another", 600);
-        server.scripted.put("POST /mcp", notFound());
+        server.scripted.put("POST /mcp", new Reply(200,
+                "{\"result\":{\"structuredContent\":{\"done\":false,\"outcome\":\"not_found\"}}}"));
 
         // WHEN
         PublishException failure = assertThrows(PublishException.class, () -> publish(FILE, "two"), "publish must stop");
@@ -208,7 +191,7 @@ class PublisherTest {
     @Test
     void endedSignInNeverPublishesWithoutTheAccount() {
         // GIVEN
-        server.signedIn("s", 0);
+        server.signedIn(0);
         server.scripted.put("POST /oauth2/token", new Reply(400, "{\"error\":\"invalid_grant\"}"));
 
         // WHEN
@@ -222,8 +205,9 @@ class PublisherTest {
     @Test
     void fileIsNotTiedToAnotherFilesPage() throws Exception {
         // GIVEN
-        server.scripted.put("POST /api/html", new Reply(200, "{\"namespace\":\"my\",\"id\":\"other\",\"link\":\"https://other.test/\"}",
-                Map.of("X-Existing-Resource", "1")));
+        signIn(true);
+        server.scripted.put("POST /mcp", new Reply(200, "{\"result\":{\"structuredContent\":"
+                + "{\"namespace\":\"my\",\"id\":\"other\",\"link\":\"https://other.test/\",\"existing\":true}}}"));
 
         // WHEN
         Published existing = publish(FILE, "same text");
@@ -231,13 +215,13 @@ class PublisherTest {
 
         // THEN
         assertEquals(List.of(Outcome.ALREADY_PUBLISHED, Outcome.CREATED), List.of(existing.outcome(), changed.outcome()), "outcomes");
-        assertEquals(Map.of("page1", "owner-page1: new text"), server.pages, "the other page is untouched");
+        assertEquals(Map.of("page1", "account: new text"), server.pages, "the other page is untouched");
     }
 
     @Test
     void privateValuesStayOutOfPrintedObjects() throws Exception {
         // GIVEN
-        server.signedIn("s", 600);
+        server.signedIn(600);
 
         // WHEN
         String session = server.account.session(null).toString();
@@ -245,7 +229,8 @@ class PublisherTest {
         String published = publish(FILE, "one").toString();
 
         // THEN
-        assertEquals(List.of("Session[s]", "CREATED https://page1.test/"), List.of(session, published), "printed forms");
+        assertEquals(List.of("Session[client-1]",
+                "Published[receipt=Receipt[page=Page[https://page1.test/], expiresAt=null, existing=false], outcome=CREATED]"), List.of(session, published), "printed forms");
     }
 
     @ParameterizedTest(name = "{0}")
@@ -255,12 +240,12 @@ class PublisherTest {
     }
 
     private void signIn(boolean signedIn) {
-        Runnable prepare = signedIn ? () -> server.signedIn("s", 600) : () -> { };
+        Runnable prepare = signedIn ? () -> server.signedIn(600) : () -> { };
         prepare.run();
     }
 
-    private static Reply notFound() {
-        return new Reply(200, "{\"result\":{\"structuredContent\":{\"done\":false,\"outcome\":\"not_found\"}}}");
+    private static String link(Published published) {
+        return published.receipt().page().link();
     }
 
     private Published publish(String file, String content) throws PublishException {

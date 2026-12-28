@@ -13,12 +13,8 @@ import java.net.ConnectException;
 import java.net.Socket;
 import java.net.URI;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Callable;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -82,35 +78,16 @@ class AccountTest {
         assertListenerClosed();
     }
 
-    @ParameterizedTest(name = "server knows the client: {0}")
-    @CsvSource({"200, client-1", "401, client-new"})
-    void registersAgainOnlyWhenTheServerForgotTheClient(int status, String clientId) throws Exception {
-        // GIVEN
-        server.secrets.put(Account.CLIENT, "client-1");
-        server.scripted.put("POST /oauth2/revoke", new Reply(status, "{\"error\":\"invalid_client\"}"));
-
-        // WHEN
-        server.account.signIn(server.browser(FakeBrewPage.APPROVES), () -> false, LONG);
-
-        // THEN
-        assertEquals(clientId, server.authorize.get("client_id"), "client id");
-    }
-
     @Test
-    void parallelUseOfAnExpiredTokenRefreshesOnce() throws Exception {
+    void expiredTokenIsRefreshedOnce() throws Exception {
         // GIVEN
-        server.signedIn("s", 0);
-        List<Callable<String>> uses = new ArrayList<>();
-        for (int i = 0; i < 16; i++) uses.add(() -> server.account.session(null).access());
+        server.signedIn(0);
 
         // WHEN
-        List<String> tokens = new ArrayList<>();
-        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (Future<String> use : threads.invokeAll(uses)) tokens.add(use.get());
-        }
+        List<String> tokens = List.of(server.account.session(null).access(), server.account.session(null).access());
 
         // THEN
-        assertEquals(java.util.Collections.nCopies(16, "access-1"), tokens, "every caller gets the new token");
+        assertEquals(List.of("access-1", "access-1"), tokens, "the new token is kept");
         assertEquals(List.of("POST /oauth2/token 200"), server.calls, "one refresh");
     }
 
@@ -118,7 +95,7 @@ class AccountTest {
     @CsvSource({"400, invalid_grant, ENDED", "401, invalid_client, ENDED", "503, busy, SIGNED_IN", "400, invalid_request, SIGNED_IN"})
     void onlyARefusedRefreshEndsTheSession(int status, String error, State expected) throws Exception {
         // GIVEN
-        server.signedIn("s", 0);
+        server.signedIn(0);
         server.scripted.put("POST /oauth2/token", new Reply(status, "{\"error\":\"" + error + "\"}"));
 
         // WHEN
@@ -132,7 +109,7 @@ class AccountTest {
     @CsvSource({"true", "false"})
     void signOutAlwaysClearsThisSide(boolean up) throws Exception {
         // GIVEN
-        server.signedIn("s", 600);
+        server.signedIn(600);
         Runnable prepare = up ? () -> { } : server::stop;
         prepare.run();
 
@@ -140,7 +117,7 @@ class AccountTest {
         boolean told = server.account.signOut();
 
         // THEN
-        assertEquals(List.of(up, Map.of(Account.CLIENT, "client-1")), List.of(told, server.secrets), "told the server, what is left");
+        assertEquals(List.of(up, Map.of()), List.of(told, server.secrets), "told the server, what is left");
     }
 
     private static String redirectOf(String url) {

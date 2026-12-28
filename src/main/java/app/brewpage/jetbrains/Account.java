@@ -3,6 +3,7 @@ package app.brewpage.jetbrains;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.intellij.util.io.DigestUtil;
 import com.sun.net.httpserver.HttpServer;
 import org.jetbrains.annotations.Nullable;
 
@@ -10,15 +11,12 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -32,15 +30,14 @@ final class Account {
     enum State { SIGNED_OUT, SIGNED_IN, ENDED }
 
     /** {@code access} is null once the server refused the refresh token: ended, but not signed out by the user. */
-    record Session(String id, @Nullable String access, @Nullable String refresh, long expiresAt) {
+    record Session(String clientId, @Nullable String access, @Nullable String refresh, long expiresAt) {
         @Override
         public String toString() {
-            return "Session[" + id + "]";
+            return "Session[" + clientId + "]";
         }
     }
 
     static final String SESSION = "account session";
-    static final String CLIENT = "account client";
     private static final String SCOPE = "publications:read publications:write";
     private static final Gson GSON = new Gson();
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -49,6 +46,7 @@ final class Account {
     private final Secrets secrets;
     private final String origin;
     private final String issuer;
+    private volatile @Nullable State seen;
 
     Account(Http http, Secrets secrets, String origin, String issuer) {
         this.http = http;
@@ -57,9 +55,10 @@ final class Account {
         this.issuer = issuer;
     }
 
+    /** As last seen by this IDE, so that opening a menu does not read the password store each time. */
     State state() throws PublishException {
-        Session session = load();
-        return session == null ? State.SIGNED_OUT : session.access() == null ? State.ENDED : State.SIGNED_IN;
+        if (seen == null) load();
+        return seen;
     }
 
     /** The live session, or null when signed out; refreshes a token that is expiring or was just {@code rejected}. */
@@ -70,8 +69,8 @@ final class Account {
         if (session.access() == null) throw ended();
         if (!session.access().equals(rejected) && System.currentTimeMillis() < session.expiresAt() - 60_000) return session;
         Http.Answer answer = token(Map.of("grant_type", "refresh_token", "refresh_token", session.refresh(),
-                "client_id", String.valueOf(secrets.get(CLIENT)), "resource", origin + "/mcp"));
-        if (answer.ok()) return save(session.id(), answer);
+                "client_id", session.clientId(), "resource", origin + "/mcp"));
+        if (answer.ok()) return save(session.clientId(), answer);
         if (answer.status() == 401 || "invalid_grant".equals(Http.text(answer.body(), "error"))) throw end(session);
         throw new PublishException(answer.error());
     }
@@ -79,13 +78,13 @@ final class Account {
     /** Remembers that the sign-in is over, so nothing is published without the account by surprise. */
     synchronized PublishException end(Session session) throws PublishException {
         // A sign-out or a new sign-in made meanwhile stays.
-        if (session.equals(load())) secrets.set(SESSION, GSON.toJson(new Session(session.id(), null, null, 0)));
+        if (session.equals(load())) store(new Session(session.clientId(), null, null, 0));
         return ended();
     }
 
     /** Blocks until the browser answers, {@code cancelled} turns true or the time is over. */
     void signIn(Consumer<String> browser, BooleanSupplier cancelled, Duration timeout) throws PublishException {
-        String clientId = clientId();
+        String clientId = register();
         String verifier = random();
         String state = random();
         CompletableFuture<Map<String, String>> answered = new CompletableFuture<>();
@@ -117,8 +116,8 @@ final class Account {
         if (!tokens.ok()) throw new PublishException("BrewPage did not complete the sign-in. " + tokens.error());
         synchronized (this) {
             Session previous = load();
-            save(UUID.randomUUID().toString(), tokens);
-            if (previous != null && previous.refresh() != null) revoke(previous.refresh());
+            save(clientId, tokens);
+            if (previous != null && previous.refresh() != null) revoke(previous);
         }
     }
 
@@ -126,28 +125,40 @@ final class Account {
     synchronized boolean signOut() throws PublishException {
         Session session = load();
         try {
-            return session == null || session.refresh() == null || revoke(session.refresh());
+            return session == null || session.refresh() == null || revoke(session);
         } finally {
-            secrets.set(SESSION, null);
+            store(null);
         }
     }
 
     private static PublishException ended() {
-        return new PublishException("Your BrewPage sign-in has ended. Nothing was published.", PublishException.Fix.SIGN_IN);
+        return new PublishException("Your BrewPage sign-in has ended. Nothing was published. Sign in again, or choose "
+                + "\"Sign Out of BrewPage\" in the Tools menu to publish without an account.", PublishException.Fix.SIGN_IN);
     }
 
     private @Nullable Session load() throws PublishException {
         String stored = secrets.get(SESSION);
-        return stored == null ? null : GSON.fromJson(stored, Session.class);
+        Session session = stored == null ? null : GSON.fromJson(stored, Session.class);
+        seen = state(session);
+        return session;
     }
 
-    private Session save(String id, Http.Answer answer) throws PublishException {
+    private void store(@Nullable Session session) {
+        secrets.set(SESSION, session == null ? null : GSON.toJson(session));
+        seen = state(session);
+    }
+
+    private static State state(@Nullable Session session) {
+        return session == null ? State.SIGNED_OUT : session.access() == null ? State.ENDED : State.SIGNED_IN;
+    }
+
+    private Session save(String clientId, Http.Answer answer) throws PublishException {
         String access = Http.text(answer.body(), "access_token");
         String refresh = Http.text(answer.body(), "refresh_token");
         String seconds = Http.text(answer.body(), "expires_in");
         if (access == null || refresh == null || seconds == null) throw new PublishException("BrewPage did not complete the sign-in.");
-        Session session = new Session(id, access, refresh, System.currentTimeMillis() + Long.parseLong(seconds) * 1000);
-        secrets.set(SESSION, GSON.toJson(session));
+        Session session = new Session(clientId, access, refresh, System.currentTimeMillis() + Long.parseLong(seconds) * 1000);
+        store(session);
         return session;
     }
 
@@ -155,23 +166,17 @@ final class Account {
         return http.send("POST", issuer + "/oauth2/token", Http.FORM, Http.form(fields), Map.of());
     }
 
-    private boolean revoke(String token) throws PublishException {
+    private boolean revoke(Session session) {
         try {
-            return revokeAnswer(token, String.valueOf(secrets.get(CLIENT))).ok();
+            return http.send("POST", issuer + "/oauth2/revoke", Http.FORM, Http.form(Map.of("token", session.refresh(),
+                    "token_type_hint", "refresh_token", "client_id", session.clientId())), Map.of()).ok();
         } catch (PublishException e) {
             return false;
         }
     }
 
-    private Http.Answer revokeAnswer(String token, String clientId) throws PublishException {
-        return http.send("POST", issuer + "/oauth2/revoke", Http.FORM,
-                Http.form(Map.of("token", token, "token_type_hint", "refresh_token", "client_id", clientId)), Map.of());
-    }
-
-    /** Registers once. The server drops an unused client after a day, so a stored id is checked with a harmless revoke. */
-    private synchronized String clientId() throws PublishException {
-        String stored = secrets.get(CLIENT);
-        if (stored != null && revokeAnswer("none", stored).status() != 401) return stored;
+    /** Each sign-in registers anew: the server drops an unused client after a day. */
+    private String register() throws PublishException {
         JsonArray redirects = new JsonArray();
         redirects.add("http://127.0.0.1/callback");
         JsonObject body = new JsonObject();
@@ -181,7 +186,6 @@ final class Account {
         Http.Answer answer = http.send("POST", issuer + "/oauth2/register", Http.JSON, body.toString(), Map.of());
         String clientId = Http.text(answer.body(), "client_id");
         if (!answer.ok() || clientId == null) throw new PublishException(answer.error());
-        secrets.set(CLIENT, clientId);
         return clientId;
     }
 
@@ -238,11 +242,7 @@ final class Account {
     }
 
     private static String challenge(String verifier) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        byte[] digest = DigestUtil.sha256().digest(verifier.getBytes(StandardCharsets.US_ASCII));
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
     }
 }

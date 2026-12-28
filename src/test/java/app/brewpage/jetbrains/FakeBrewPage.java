@@ -40,6 +40,8 @@ final class FakeBrewPage implements AutoCloseable {
     final List<String> calls = new CopyOnWriteArrayList<>();
     final Map<String, String> pages = new TreeMap<>();
     final Map<String, String> secrets = new ConcurrentHashMap<>();
+    /** What each page request said about keeping the text unchanged. */
+    final List<String> verbatim = new CopyOnWriteArrayList<>();
     /** One-off answers by "METHOD path". */
     final Map<String, Reply> scripted = new ConcurrentHashMap<>();
     volatile String validAccess = "none";
@@ -76,10 +78,9 @@ final class FakeBrewPage implements AutoCloseable {
     }
 
     /** A session whose access token the server accepts for {@code seconds} more. */
-    void signedIn(String sessionId, long seconds) {
+    void signedIn(long seconds) {
         validAccess = "access-0";
-        secrets.put(Account.CLIENT, "client-1");
-        secrets.put(Account.SESSION, "{\"id\":\"" + sessionId + "\",\"access\":\"access-0\",\"refresh\":\"refresh-0\",\"expiresAt\":"
+        secrets.put(Account.SESSION, "{\"clientId\":\"client-1\",\"access\":\"access-0\",\"refresh\":\"refresh-0\",\"expiresAt\":"
                 + (System.currentTimeMillis() + seconds * 1000) + "}");
     }
 
@@ -119,7 +120,7 @@ final class FakeBrewPage implements AutoCloseable {
                 case "/oauth2/revoke" -> new Reply(200, "");
                 case "/oauth2/token" -> tokens(form(body));
                 case "/mcp" -> mcp(Http.object(body), bearer);
-                default -> rest(exchange.getRequestURI().getPath(), exchange.getRequestMethod(), Http.object(body), owner);
+                default -> rest(exchange.getRequestURI(), exchange.getRequestMethod(), Http.object(body), owner);
             };
         }
         calls.add(route + " " + reply.status());
@@ -130,7 +131,9 @@ final class FakeBrewPage implements AutoCloseable {
         exchange.close();
     }
 
-    private Reply rest(String path, String method, JsonObject body, String owner) {
+    private Reply rest(URI uri, String method, JsonObject body, String owner) {
+        String path = uri.getPath();
+        verbatim.add(uri.getQuery());
         String id = method.equals("POST") ? "page" + created.incrementAndGet() : path.substring(path.lastIndexOf('/') + 1);
         String token = owner == null ? "owner-" + id : owner;
         pages.put(id, token + ": " + Http.text(body, "content"));
@@ -144,6 +147,7 @@ final class FakeBrewPage implements AutoCloseable {
         }
         JsonObject params = call.getAsJsonObject("params");
         JsonObject arguments = params.getAsJsonObject("arguments");
+        verbatim.add("verbatim=" + Http.text(arguments, "verbatim"));
         String id = "publish".equals(Http.text(params, "name")) ? "page" + created.incrementAndGet() : Http.text(arguments, "id");
         pages.put(id, "account: " + Http.text(arguments, "content"));
         return new Reply(200, "{\"result\":{\"structuredContent\":" + receipt(id, ",\"existing\":false") + "}}");
