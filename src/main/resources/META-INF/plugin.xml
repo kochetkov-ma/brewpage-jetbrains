@@ -17,7 +17,7 @@
         <p><a href="https://github.com/kochetkov-ma/brewpage-jetbrains">Source code</a> (MIT) -
         <a href="https://brewpage.app/privacy">Privacy</a> - <a href="https://brewpage.app/terms">Terms</a></p>
     ]]></description>
-    <change-notes><![CDATA[<p>First version.</p>]]></change-notes>
+    <change-notes><![CDATA[<p>1.0.1: after <b>Sign Out of BrewPage</b> you stay signed out. Before, if the IDE kept its passwords in a KeePass file (the default on Windows), the sign-in could come back and the next publish showed a wrong message.</p><p>1.0.0: first version.</p>]]></change-notes>
     <depends>com.intellij.modules.platform</depends>
     <extensions defaultExtensionNs="com.intellij">
         <notificationGroup id="BrewPage" displayType="BALLOON"/>

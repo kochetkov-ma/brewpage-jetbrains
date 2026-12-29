@@ -1,4 +1,5 @@
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
+import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 
 plugins {
     java
@@ -6,7 +7,7 @@ plugins {
 }
 
 group = "app.brewpage"
-version = "1.0.0"
+version = "1.0.1"
 
 repositories {
     mavenCentral()
@@ -18,9 +19,13 @@ dependencies {
         intellijIdea("2026.2.7")
         pluginVerifier("1.411")
         zipSigner("0.1.45")
+        testFramework(TestFrameworkType.Platform)
+        testFramework(TestFrameworkType.JUnit5)
     }
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
+    // IDE test framework loads JUnit 4 classes at start.
+    testRuntimeOnly("junit:junit:4.13.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
@@ -48,4 +53,9 @@ intellijPlatform {
     }
 }
 
-tasks.test { useJUnitPlatform() }
+tasks.test {
+    useJUnitPlatform()
+    // Own JVM per class: the IDE's thread leak check fails on threads of the other tests.
+    forkEvery = 1
+}
+tasks.verifyPluginSignature { dependsOn(tasks.signPlugin) }

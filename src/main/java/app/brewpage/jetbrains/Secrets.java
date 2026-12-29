@@ -4,6 +4,7 @@ import com.intellij.credentialStore.CredentialAttributes;
 import com.intellij.credentialStore.CredentialAttributesKt;
 import com.intellij.credentialStore.Credentials;
 import com.intellij.ide.passwordSafe.PasswordSafe;
+import com.intellij.openapi.application.ApplicationManager;
 import org.jetbrains.annotations.Nullable;
 
 /** Everything private lives here and nowhere else. Never call on the UI thread. */
@@ -28,6 +29,8 @@ interface Secrets {
         @Override
         public void set(String key, @Nullable String value) {
             PasswordSafe.getInstance().set(attributes(key), value == null ? null : new Credentials(key, value));
+            // The IDE re-reads its KeePass file at any time and drops what it has not written there yet.
+            ApplicationManager.getApplication().saveSettings();
         }
 
         private static CredentialAttributes attributes(String key) {
