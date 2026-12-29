@@ -13,10 +13,11 @@ import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.ServiceContainerUtil;
-import com.intellij.testFramework.junit5.TestApplication;
-import com.intellij.testFramework.junit5.TestDisposable;
+import com.intellij.testFramework.TestApplicationManager;
 import kotlin.coroutines.EmptyCoroutineContext;
 import kotlinx.coroutines.BuildersKt;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -28,16 +29,27 @@ import java.time.Instant;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-@TestApplication
 class SecretsTest {
+    private final Disposable end = Disposer.newDisposable();
+
+    @BeforeEach
+    void startIde() {
+        TestApplicationManager.getInstance();
+    }
+
+    @AfterEach
+    void restoreIde() {
+        Disposer.dispose(end);
+    }
+
     @Test
-    void deletedSecretStaysDeletedWhenTheIdeReadsItsKeePassFileAgain(@TempDir Path temp, @TestDisposable Disposable end) throws Exception {
+    void deletedSecretStaysDeletedWhenTheIdeReadsItsKeePassFileAgain(@TempDir Path temp) throws Exception {
         // GIVEN a secret saved by an earlier IDE run
         Path file = temp.toRealPath().resolve("c.kdbx");
         Secrets secrets = new Secrets.Ide();
         PasswordSafeImpl safe = new PasswordSafeImpl();
         safe.setCurrentProvider(new KeePassCredentialStore(file, file.resolveSibling("c.pwd")));
-        useAsIdeStore(safe, end);
+        useAsIdeStore(safe);
         secrets.set(Account.SESSION, "session");
         ((KeePassCredentialStore) safe.getCurrentProvider()).save(new EncryptionSpec(EncryptionType.BUILT_IN, null));
         safe.closeCurrentStore(false, true);
@@ -55,7 +67,7 @@ class SecretsTest {
     }
 
     /** The IDE saves only stores it registered itself. */
-    private static void useAsIdeStore(PasswordSafeImpl safe, Disposable end) throws Exception {
+    private void useAsIdeStore(PasswordSafeImpl safe) throws Exception {
         var app = ApplicationManagerEx.getApplicationEx();
         ServiceContainerUtil.replaceService(app, PasswordSafe.class, safe, end);
         BuildersKt.runBlocking(EmptyCoroutineContext.INSTANCE, (scope, next) ->

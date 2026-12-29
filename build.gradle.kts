@@ -20,11 +20,10 @@ dependencies {
         pluginVerifier("1.411")
         zipSigner("0.1.45")
         testFramework(TestFrameworkType.Platform)
-        testFramework(TestFrameworkType.JUnit5)
     }
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
-    // IDE test framework loads JUnit 4 classes at start.
+    // The IDE test framework loads JUnit 4 classes at start.
     testRuntimeOnly("junit:junit:4.13.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
@@ -53,9 +52,5 @@ intellijPlatform {
     }
 }
 
-tasks.test {
-    useJUnitPlatform()
-    // Own JVM per class: the IDE's thread leak check fails on threads of the other tests.
-    forkEvery = 1
-}
+tasks.test { useJUnitPlatform() }
 tasks.verifyPluginSignature { dependsOn(tasks.signPlugin) }
